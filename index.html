@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calculadora comum → 12C</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef0f3;color:#1c2128;font:15px/1.45 system-ui,sans-serif;padding:12px}
+main{max-width:720px;margin:auto}h1{font-size:19px;margin:4px 0 12px}h2{font-size:15px;margin:22px 0 8px}
+button{font:inherit;cursor:pointer;touch-action:manipulation}
+.calc{background:#fff;border-radius:16px;padding:12px;max-width:360px;margin:auto;box-shadow:0 2px 10px #0002}
+.scr{text-align:right;min-height:74px;padding:6px;overflow-wrap:anywhere}#expr{font-size:22px}#res{font-size:30px;font-weight:700}
+#err{color:#b3261e;font-size:14px}
+.pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pad button{border:0;border-radius:10px;padding:11px 0;font-size:18px;background:#eef0f3}
+.pad .o{background:#dbe7ff}.pad .eq{background:#2459d6;color:#fff}
+.hp{background:#26343b;border-radius:12px;padding:8px;color:#fff}
+.lcd{background:#cfd9c4;color:#14200f;border-radius:6px;margin:0 auto 8px;max-width:340px;padding:4px 12px;text-align:right;font:700 26px ui-monospace,monospace;overflow-wrap:anywhere}
+.lcd small{display:block;font-size:11px;text-align:left;min-height:15px}
+.keys{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.k{background:#11171a;border:1px solid #6b7b83;border-radius:5px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:clamp(9px,2.5vw,14px);position:relative;overflow:hidden}
+.k i{font-style:normal;font-size:9px;color:#7cc4ff}.k.f{background:#d99a2b;color:#111}.k.g{background:#3b8fd0}
+.k.ent{grid-row:span 2;grid-column:6;grid-row-start:3;height:auto;writing-mode:vertical-rl}
+.k.on{background:#ffe45c;color:#000;border-color:#fff;box-shadow:0 0 0 2px #ff5a36}.k.on i{color:#003e73}
+.k b{position:absolute;top:0;right:2px;font-size:9px;color:#b00020}
+.step{background:#fff;border-radius:12px;padding:12px;margin-top:10px;min-height:110px}
+.step strong{font-size:17px}.cap{display:inline-block;background:#11171a;color:#fff;border-radius:5px;padding:2px 8px;margin:6px 4px 0 0;font-size:14px}
+.nav{display:flex;gap:8px;margin-top:10px}.nav button{flex:1;padding:11px;border-radius:10px;border:1px solid #2459d6;background:#fff;color:#2459d6}
+.nav button:disabled{opacity:.4;cursor:default}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;margin-top:10px}td{padding:4px 10px;border-bottom:1px solid #e3e6ea}td:last-child{text-align:right;font-family:ui-monospace,monospace}
+ol{padding:0;list-style:none;margin:0}li{background:#fff;border-radius:10px;padding:10px;margin-bottom:6px;cursor:pointer;border:2px solid transparent}li.sel{border-color:#2459d6}
+.tip{font-size:13px;color:#4b5563}
+</style></head><body><main>
+<h1>Calculadora comum → passo a passo na 12C</h1>
+<div class="calc"><div class="scr" aria-live="polite"><div id="expr"></div><div id="res"></div><div id="err"></div></div><div class="pad" id="pad"></div></div>
+<h2>Como fazer na 12C</h2>
+<div class="hp"><div class="lcd"><small id="ind"></small><span id="lcd">0,</span></div><div class="keys" id="keys"></div></div>
+<div class="step" id="step" aria-live="polite"></div>
+<div class="nav"><button id="prev">◀ Anterior</button><button id="play">▶ Reproduzir</button><button id="next">Próximo ▶</button></div>
+<table aria-label="Pilha"><tbody id="stack"></tbody></table>
+<h2>Passo a passo completo</h2><ol id="list"></ol>
+<p class="tip">A 12C usa a notação RPN: primeiro entram os números, depois a operação, e não existe tecla “=”. Na calculadora real, <b>f</b> seguido de <b>2</b> mostra duas casas decimais. Este simulador mostra todas as casas e considera o modo RPN.</p>
+</main>
+<script>
+// ---- análise da expressão, geração das teclas e simulação da pilha ----
+function tokenize(s){return s.match(/\d+(\.\d*)?|\.\d+|[-+×÷^()%√]/g)||[];}
+function parse(s){
+  const t=tokenize(s);let i=0,open=0;
+  const peek=()=>t[i];
+  function expr(){let a=term();while(peek()==='+'||peek()==='-'){const op=t[i++];a={k:'bin',op,a,b:term()};}return a;}
+  function term(){let a=unary();while(peek()==='×'||peek()==='÷'){const op=t[i++];a={k:'bin',op,a,b:unary()};}return a;}
+  function unary(){
+    if(peek()==='-'){i++;const a=unary();return a.k==='num'?{k:'num',v:a.v,neg:!a.neg}:{k:'neg',a};}
+    return power();}
+  function power(){let a=postfix();if(peek()==='^'){i++;a={k:'bin',op:'^',a,b:unary()};}return a;}
+  function postfix(){let a=primary();while(peek()==='%'){i++;a={k:'pct',a};}return a;}
+  function primary(){
+    const x=t[i++];
+    if(x==='('){open++;const e=expr();if(peek()===')'){i++;open--;}else if(i<t.length)throw Error('Confira os parênteses.');return e;}
+    if(x==='√')return {k:'sqrt',a:postfix()};
+    if(x!==undefined&&/^[\d.]/.test(x)&&x!=='.')return {k:'num',v:x.replace(/\.$/,''),neg:false};
+    throw Error('Conta incompleta. Confira o que foi digitado.');}
+  const r=expr();
+  if(i<t.length)throw Error('Confira os parênteses e os sinais.');
+  return r;
+}
+const isOne=n=>n.k==='num'&&!n.neg&&Number(n.v)===1;
+// quantos níveis da pilha cada trecho precisa
+function need(n){
+  if(n.k==='num')return 1;
+  if(n.k==='neg'||n.k==='sqrt')return need(n.a);
+  if(n.k==='pct')return Math.max(need(n.a),2);
+  if(n.k==='bin'){
+    if(n.op==='÷'&&isOne(n.a))return need(n.b);
+    const a=need(n.a),b=need(n.b.k==='pct'&&'+-'.includes(n.op)?n.b.a:n.b);
+    return b>a?Math.max(b,a+1):Math.max(a,b+1);
+  }
+}
+const br=v=>{
+  if(!isFinite(v))return 'Error';
+  let s=String(Number(v.toPrecision(10)));
+  if(s.includes('e'))return s.replace('.',',');
+  const [i,d]=s.split('.');
+  return i.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+(d?','+d:',');
+};
+const txt=v=>br(v).replace(/,$/,'');
+function build(src){
+  const tree=parse(src);
+  if(need(tree)>4)throw Error('Essa conta tem parênteses demais para a pilha de 4 níveis. Divida em partes menores.');
+  const S={x:0,y:0,z:0,t:0};let lift=false,entry=false;const steps=[];
+  const push=(keys,title,why)=>steps.push({keys,title,why,...S});
+  const up=()=>{S.t=S.z;S.z=S.y;S.y=S.x;};
+  const check=v=>{if(!isFinite(v))throw Error('Essa operação não tem resultado (divisão por zero, raiz de negativo ou número grande demais).');return v;};
+  function num(raw,neg){
+    if(entry){up();lift=false;entry=false;
+      push(['ENTER'],'Aperte ENTER','Separa os dois números: o '+txt(S.x)+' fica guardado em Y e o próximo pode ser digitado.');}
+    if(lift)up();
+    S.x=Number(raw);entry=true;lift=true;
+    const keys=raw.split('');
+    push(keys,'Digite '+raw.replace('.',','),'O número aparece no visor (registrador X).');
+    if(neg){S.x=-S.x;push(['CHS'],'Aperte CHS','Troca o sinal: agora o número é '+txt(S.x)+'.');}
+  }
+  function unaryOp(keys,fn,title,why){
+    const a=S.x;S.x=check(fn(a));entry=false;lift=true;push(keys,title,why(txt(a),txt(S.x)));
+  }
+  function binOp(key,fn,title,why){
+    const y=S.y,x=S.x;const r=check(fn(y,x));S.x=r;S.y=S.z;S.z=S.t;entry=false;lift=true;
+    push([key],title,why(txt(y),txt(x),txt(r)));
+  }
+  function pct(){
+    const y=S.y,x=S.x;S.x=check(y*x/100);entry=false;lift=true;
+    push(['%'],'Aperte %','Calcula '+txt(x)+'% de '+txt(y)+' = '+txt(S.x)+'. O '+txt(y)+' continua guardado em Y.');
+  }
+  const names={'+':['+','somar',(a,b)=>a+b,'+'],'-':['−','subtrair',(a,b)=>a-b,'−'],'×':['×','multiplicar',(a,b)=>a*b,'×'],'÷':['÷','dividir',(a,b)=>a/b,'÷'],'^':['yˣ','elevar à potência',(a,b)=>Math.pow(a,b),'^']};
+  function operate(op){
+    const [key,verb,fn,sym]=names[op];
+    binOp(key,fn,'Aperte '+key+' para '+verb,(y,x,r)=>'Faz Y '+sym+' X, ou seja, '+y+' '+sym+' '+x+' = '+r+'.');
+  }
+  function gen(n,root){
+    if(n.k==='num')return num(n.v,n.neg);
+    if(n.k==='neg'){gen(n.a);return unaryOp(['CHS'],v=>-v,'Aperte CHS',(a,r)=>'Troca o sinal do resultado: '+a+' vira '+r+'.');}
+    if(n.k==='sqrt'){gen(n.a);return unaryOp(['g','yˣ'],Math.sqrt,'Aperte g e depois yˣ (√x)',(a,r)=>'A tecla azul g ativa a função azul da tecla seguinte. √'+a+' = '+r+'.');}
+    if(n.k==='pct'){
+      gen(n.a);
+      return unaryOp0();
+    }
+    if(n.op==='÷'&&isOne(n.a)){gen(n.b);return unaryOp(['1/x'],v=>1/v,'Aperte 1/x',(a,r)=>'Atalho para 1 ÷ '+a+' = '+r+'.');}
+    if(n.b.k==='pct'&&('+-'.includes(n.op)||(root&&n.op==='×'))){
+      gen(n.a);gen(n.b.a);pct();
+      if(n.op!=='×')operate(n.op);
+      return;
+    }
+    if(need(n.b)>need(n.a)){
+      gen(n.b);gen(n.a);
+      if(n.op!=='+'&&n.op!=='×'){
+        [S.x,S.y]=[S.y,S.x];entry=false;lift=true;
+        push(['x≷y'],'Aperte x≷y','Troca X e Y de lugar, porque nesta operação a ordem importa.');
+      }
+    }else{gen(n.a);gen(n.b);}
+    operate(n.op);
+  }
+  // porcentagem sozinha: valor ÷ 100
+  function unaryOp0(){num('100',false);binOp('÷',(a,b)=>a/b,'Aperte ÷',(y,x,r)=>'Transforma a porcentagem em número: '+y+' ÷ 100 = '+r+'.');}
+  push(['CLx'],'Aperte CLx para começar','Limpa o visor antes de iniciar a conta.');
+  gen(tree,true);
+  const last=steps[steps.length-1];
+  return {steps,result:last.x};
+}
+
+const $=id=>document.getElementById(id);
+const PAD=['C','(',')','÷','√','x²','xʸ','×','7','8','9','−','4','5','6','+','1','2','3','%','±','0',',','⌫','1/x','='];
+let expr='200+10%',steps=[],cur=0,timer=null,done=false;
+PAD.forEach(k=>{const b=document.createElement('button');b.textContent=k;
+ b.className=k==='='?'eq':/[÷×−+]/.test(k)?'o':'';if(k==='=')b.style.gridColumn='span 3';b.onclick=()=>press(k);$('pad').appendChild(b);});
+const ROWS=['n i PV PMT FV CHS 7 8 9 ÷','yˣ 1/x %T Δ% % EEX 4 5 6 ×','R/S SST R↓ x≷y CLx ENTER 1 2 3 −','ON f g STO RCL _ 0 . Σ+ +'];
+ROWS.forEach(r=>r.split(' ').forEach(k=>{if(k==='_')return;const d=document.createElement('div');
+ d.className='k'+(k==='f'?' f':k==='g'?' g':k==='ENTER'?' ent':'');d.dataset.k=k;d.textContent=k;
+ if(k==='yˣ'){const s=document.createElement('i');s.textContent='√x';d.appendChild(s);}$('keys').appendChild(d);}));
+function press(k){
+ if(k==='='){run(true);return;}
+ if(done&&/^[\d,(√]$/.test(k))expr='';
+ done=false;
+ if(k==='C')expr='';
+ else if(k==='⌫')expr=expr.slice(0,-1);
+ else if(k==='±'){const m=expr.match(/(\(-([\d.]+)\)|[\d.]+)$/);
+   if(m)expr=expr.slice(0,m.index)+(m[2]?m[2]:'(-'+m[1]+')');else expr+='-';}
+ else if(k===',')  {if(!/\.\d*$/.test(expr))expr+=/\d$/.test(expr)?'.':'0.';}
+ else expr+={'−':'-','x²':'^2','xʸ':'^','1/x':'1÷'}[k]||k;
+ run(false);
+}
+function run(final){
+ stop();$('err').textContent='';$('res').textContent='';
+ $('expr').textContent=expr.replace(/\./g,',').replace(/-/g,'−')||'0';
+ steps=[];cur=0;
+ if(expr){try{const r=build(expr);steps=r.steps;$('res').textContent='= '+txt(r.result);if(final){done=true;}}
+   catch(e){if(final||/parênteses demais|não tem resultado/.test(e.message))$('err').textContent=e.message;}}
+ $('list').replaceChildren(...steps.map((s,i)=>{const li=document.createElement('li');
+   li.innerHTML='<strong>'+(i+1)+'. '+s.title+'</strong><br>'+s.why;li.onclick=()=>{stop();cur=i;show();};return li;}));
+ show();
+}
+function show(){
+ const s=steps[cur];
+ document.querySelectorAll('.k').forEach(e=>{e.classList.remove('on');const b=e.querySelector('b');if(b)b.remove();});
+ if(s){const seen={};s.keys.forEach((k,i)=>{const e=document.querySelector('.k[data-k="'+k+'"]');if(!e)return;e.classList.add('on');(seen[k]=seen[k]||[]).push(i+1);});
+   if(s.keys.length>1)for(const k in seen){const b=document.createElement('b');b.textContent=seen[k].join(',');document.querySelector('.k[data-k="'+k+'"]').appendChild(b);}}
+ $('lcd').textContent=s?br(s.x):'0,';
+ $('ind').textContent=s&&cur===steps.length-1?'resultado':'';
+ $('step').innerHTML=s?'<div class="tip">Passo '+(cur+1)+' de '+steps.length+'</div><strong>'+s.title+'</strong><div>'+s.why+'</div>'+s.keys.map(k=>'<span class="cap">'+(k==='.'?'. (vírgula)':k)+'</span>').join(''):'Digite uma conta na calculadora de cima.';
+ $('stack').innerHTML=['t','z','y','x'].map(r=>'<tr><td>'+r.toUpperCase()+(r==='x'?' (visor)':'')+'</td><td>'+br(s?s[r]:0)+'</td></tr>').join('');
+ $('prev').disabled=!s||cur===0;$('next').disabled=!s||cur===steps.length-1;$('play').disabled=!s;
+ [...$('list').children].forEach((li,i)=>li.classList.toggle('sel',i===cur));
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ Reproduzir';}
+$('prev').onclick=()=>{stop();cur--;show();};$('next').onclick=()=>{stop();cur++;show();};
+$('play').onclick=()=>{if(timer)return stop();if(cur===steps.length-1)cur=0;show();$('play').textContent='❚❚ Pausar';
+ timer=setInterval(()=>{if(cur>=steps.length-1)return stop();cur++;show();},1800);};
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||(e.key==='Enter'&&e.target.tagName==='BUTTON'))return;
+ const m={'*':'×','/':'÷','-':'−','^':'xʸ','.':',',Enter:'=',Backspace:'⌫',Escape:'C'};const k=m[e.key]||e.key;
+ if(PAD.includes(k)){e.preventDefault();press(k);}});
+run(false);
+</script></body></html>
